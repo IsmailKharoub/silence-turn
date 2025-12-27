@@ -1,0 +1,69 @@
+name: Deploy TURN Server
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.AWS_EC2_HOST }}
+          username: ec2-user
+          key: ${{ secrets.AWS_SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+
+            # Install dependencies if needed
+            which git || sudo yum install -y git
+            which docker-compose || sudo /usr/local/bin/docker-compose --version || {
+              sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+              sudo chmod +x /usr/local/bin/docker-compose
+            }
+
+            # Ensure Docker is running
+            sudo systemctl start docker
+
+            # Get external IP
+            EXTERNAL_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4)
+            echo "External IP: $EXTERNAL_IP"
+
+            # Remove old directory and fresh clone
+            rm -rf ~/turn-server
+            git clone https://github.com/IsmailKharoub/silence-turn.git ~/turn-server
+            cd ~/turn-server
+
+            # Update config with external IP
+            sed -i "s/external-ip=.*/external-ip=$EXTERNAL_IP/" turnserver.conf || true
+            echo "external-ip=$EXTERNAL_IP" >> turnserver.conf
+
+            # Build and run
+            export EXTERNAL_IP=$EXTERNAL_IP
+            sudo docker build -t silence-turn .
+            sudo docker stop silence-turn || true
+            sudo docker rm silence-turn || true
+            sudo docker run -d \
+              --name silence-turn \
+              --restart always \
+              --network host \
+              -e EXTERNAL_IP=$EXTERNAL_IP \
+              silence-turn
+
+            # Wait for startup
+            echo "Waiting for TURN server to start..."
+            sleep 10
+
+            # Health check
+            echo "Testing TURN server..."
+            nc -zvu localhost 3478 && echo "✅ TURN UDP port open!" || echo "⚠️ TURN UDP port check failed"
+            nc -zv localhost 3478 && echo "✅ TURN TCP port open!" || echo "⚠️ TURN TCP port check failed"
+
+            echo "✅ TURN server deployment complete!"
+

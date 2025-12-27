@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  coturn:
+    build: .
+    container_name: silence-turn
+    restart: always
+    network_mode: host
+    environment:
+      - EXTERNAL_IP=${EXTERNAL_IP:-44.199.23.54}
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+      # Uncomment for TLS:
+      # - ./ssl:/etc/coturn/ssl:ro
+    # Using host network for TURN, so ports are directly on host
+    # ports:
+    #   - "3478:3478/tcp"
+    #   - "3478:3478/udp"
+    #   - "5349:5349/tcp"
+    #   - "5349:5349/udp"
+    #   - "49152-49252:49152-49252/udp"
+
